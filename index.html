@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>Sydney Weather</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #fff; }
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px;
+    transform-origin: center center;
+    background: linear-gradient(160deg, #0b3a66 0%, #1b6ca8 55%, #3aa0d8 100%);
+    overflow: hidden;
+  }
+  #stage.night { background: linear-gradient(160deg, #060d1f 0%, #14254a 60%, #23386b 100%); }
+  .top { position: absolute; left: 100px; right: 100px; top: 70px; display: flex; justify-content: space-between; align-items: flex-start; }
+  .city { font-size: 72px; font-weight: 600; letter-spacing: 1px; }
+  .sub { font-size: 30px; opacity: .75; margin-top: 6px; }
+  .clock { text-align: right; }
+  .time { font-size: 96px; font-weight: 300; line-height: 1; }
+  .date { font-size: 32px; opacity: .8; margin-top: 10px; }
+  .now { position: absolute; left: 100px; top: 280px; display: flex; align-items: center; gap: 60px; }
+  .icon { font-size: 260px; line-height: 1; }
+  .temp { font-size: 250px; font-weight: 200; line-height: 1; }
+  .temp small { font-size: 100px; vertical-align: top; position: relative; top: 30px; opacity: .8; }
+  .cond { font-size: 56px; margin-top: 10px; }
+  .feels { font-size: 32px; opacity: .8; margin-top: 8px; }
+  .stats { position: absolute; right: 100px; top: 300px; width: 640px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .stat { background: rgba(255,255,255,.12); border-radius: 22px; padding: 22px 28px; }
+  .stat .l { font-size: 24px; opacity: .75; text-transform: uppercase; letter-spacing: 2px; }
+  .stat .v { white-space: nowrap; font-size: 44px; font-weight: 500; margin-top: 6px; }
+  .week { position: absolute; left: 100px; right: 100px; bottom: 90px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; }
+  .day { background: rgba(255,255,255,.12); border-radius: 26px; padding: 26px 20px; text-align: center; }
+  .day .d { font-size: 36px; font-weight: 600; }
+  .day .i { font-size: 90px; margin: 10px 0; line-height: 1.1; }
+  .day .t { font-size: 42px; }
+  .day .t span { opacity: .65; }
+  .day .p { font-size: 26px; opacity: .8; margin-top: 8px; }
+  #credit { position: absolute; left: 100px; bottom: 30px; font-size: 20px; opacity: .55; }
+  #status { position: absolute; right: 100px; bottom: 30px; font-size: 20px; opacity: .55; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="top">
+    <div><div class="city">Sydney</div><div class="sub">New South Wales, Australia</div></div>
+    <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+  </div>
+  <div class="now">
+    <div class="icon" id="icon">⏳</div>
+    <div>
+      <div class="temp"><span id="temp">--</span><small>°C</small></div>
+      <div class="cond" id="cond">Loading…</div>
+      <div class="feels" id="feels"></div>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="l">High / Low</div><div class="v" id="hilo">--</div></div>
+    <div class="stat"><div class="l">Rain today</div><div class="v" id="rain">--</div></div>
+    <div class="stat"><div class="l">Wind</div><div class="v" id="wind">--</div></div>
+    <div class="stat"><div class="l">Humidity</div><div class="v" id="hum">--</div></div>
+  </div>
+  <div class="week" id="week"></div>
+  <div id="credit">Weather forecast from MET Norway / Yr</div>
+  <div id="status"></div>
+</div>
+
+<script>
+(function () {
+  var TZ = "Australia/Sydney";
+  var REFRESH_MS = 10 * 60 * 1000;
+  // Forecast data: MET Norway (the service behind Yr), free, CC BY 4.0
+  var URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-33.8688&lon=151.2093";
+
+  // MET Norway symbol (base name) -> [label, day icon, night icon]
+  var SYM = {
+    clearsky:["Clear","☀️","🌙"], fair:["Mostly clear","🌤️","🌙"], partlycloudy:["Partly cloudy","⛅","☁️"], cloudy:["Cloudy","☁️","☁️"],
+    fog:["Fog","🌫️","🌫️"],
+    lightrain:["Light rain","🌦️","🌧️"], rain:["Rain","🌧️","🌧️"], heavyrain:["Heavy rain","🌧️","🌧️"],
+    lightrainshowers:["Light showers","🌦️","🌧️"], rainshowers:["Showers","🌦️","🌧️"], heavyrainshowers:["Heavy showers","🌧️","🌧️"],
+    lightsleet:["Light sleet","🌨️","🌨️"], sleet:["Sleet","🌨️","🌨️"], heavysleet:["Heavy sleet","🌨️","🌨️"],
+    lightsleetshowers:["Sleet showers","🌨️","🌨️"], sleetshowers:["Sleet showers","🌨️","🌨️"], heavysleetshowers:["Sleet showers","🌨️","🌨️"],
+    lightsnow:["Light snow","🌨️","🌨️"], snow:["Snow","❄️","❄️"], heavysnow:["Heavy snow","❄️","❄️"],
+    lightsnowshowers:["Snow showers","🌨️","🌨️"], snowshowers:["Snow showers","🌨️","🌨️"], heavysnowshowers:["Snow showers","❄️","❄️"]
+  };
+  function info(code) {
+    code = code || "";
+    var isDay = !/_night$/.test(code);
+    var base = code.replace(/_(day|night|polartwilight)$/, "");
+    var thunder = /thunder/.test(base);
+    if (thunder) return { label: "Thunderstorm", icon: "⛈️", isDay: isDay };
+    var c = SYM[base] || ["--", "❔", "❔"];
+    return { label: c[0], icon: isDay ? c[1] : c[2], isDay: isDay };
+  }
+  function el(id) { return document.getElementById(id); }
+  function compass(deg) {
+    var d = ["N","NE","E","SE","S","SW","W","NW"];
+    return d[Math.round(deg / 45) % 8];
+  }
+  function dayKey(date) { return date.toLocaleDateString("en-CA", { timeZone: TZ }); }
+  function hourOf(date) { return parseInt(date.toLocaleTimeString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }), 10); }
+
+  // Scale the fixed 1920x1080 stage to fit whatever screen it is shown on
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    el("stage").style.transform = "translate(-50%, -50%) scale(" + s + ")";
+  }
+  window.addEventListener("resize", fit);
+  fit();
+
+  function tick() {
+    var now = new Date();
+    el("time").textContent = now.toLocaleTimeString("en-AU", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true });
+    el("date").textContent = now.toLocaleDateString("en-AU", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" });
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  // Turn the hourly series into one record per Sydney calendar day
+  function daily(series) {
+    var days = {}, order = [];
+    series.forEach(function (p) {
+      var t = new Date(p.time), k = dayKey(t), h = hourOf(t);
+      var d = days[k];
+      if (!d) { d = days[k] = { key: k, min: 99, max: -99, rain: 0, wind: 0, sym: null, symDist: 99 }; order.push(k); }
+      var det = p.data.instant.details;
+      if (det.air_temperature < d.min) d.min = det.air_temperature;
+      if (det.air_temperature > d.max) d.max = det.air_temperature;
+      if (det.wind_speed * 3.6 > d.wind) d.wind = det.wind_speed * 3.6;
+      if (p.data.next_1_hours) d.rain += p.data.next_1_hours.details.precipitation_amount || 0;
+      else if (p.data.next_6_hours) d.rain += p.data.next_6_hours.details.precipitation_amount || 0;
+      var s = (p.data.next_12_hours && p.data.next_12_hours.summary.symbol_code) ||
+              (p.data.next_6_hours && p.data.next_6_hours.summary.symbol_code);
+      var dist = Math.abs(h - 9);   // symbol for the daytime period starting about 9am
+      if (s && dist < d.symDist) { d.sym = s; d.symDist = dist; }
+    });
+    return order.map(function (k) { return days[k]; });
+  }
+
+  function render(data) {
+    var series = data.properties.timeseries;
+    var cur = series[0], det = cur.data.instant.details;
+    var curSym = (cur.data.next_1_hours || cur.data.next_6_hours || cur.data.next_12_hours).summary.symbol_code;
+    var i = info(curSym);
+    var days = daily(series);
+    var today = days[0];
+
+    el("stage").className = i.isDay ? "" : "night";
+    el("icon").textContent = i.icon;
+    el("temp").textContent = Math.round(det.air_temperature);
+    el("cond").textContent = i.label;
+    el("feels").textContent = "Cloud cover " + Math.round(det.cloud_area_fraction) + "%";
+    el("hilo").textContent = Math.round(today.max) + "° / " + Math.round(today.min) + "°";
+    el("rain").textContent = (today.rain < 0.05 ? "0" : today.rain.toFixed(1)) + " mm";
+    el("wind").textContent = Math.round(det.wind_speed * 3.6) + " km/h " + compass(det.wind_from_direction);
+    el("hum").textContent = Math.round(det.relative_humidity) + "%";
+
+    var html = "";
+    for (var n = 1; n <= 5 && n < days.length; n++) {
+      var d = days[n], dt = new Date(d.key + "T12:00:00");
+      var name = dt.toLocaleDateString("en-AU", { weekday: "short" });
+      var di = info(d.sym);
+      html += '<div class="day"><div class="d">' + name + '</div><div class="i">' + di.icon + '</div>' +
+        '<div class="t">' + Math.round(d.max) + '° <span>' + Math.round(d.min) + '°</span></div>' +
+        '<div class="p">☔ ' + (d.rain < 0.05 ? "0" : d.rain.toFixed(1)) + ' mm</div></div>';
+    }
+    el("week").innerHTML = html;
+    el("status").textContent = "Updated " + new Date().toLocaleTimeString("en-AU", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true });
+  }
+
+  function load() {
+    fetch(URL, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(render)
+      .catch(function () { el("status").textContent = "Weather update failed, retrying…"; });
+  }
+  load();
+  setInterval(load, REFRESH_MS);
+  // Retry sooner if the first load failed
+  setTimeout(function () { if (el("temp").textContent === "--") load(); }, 30000);
+})();
+</script>
+</body>
+</html>
